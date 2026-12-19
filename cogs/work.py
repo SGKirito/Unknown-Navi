@@ -9,6 +9,7 @@ from discord import utils
 from discord.ext import bridge, commands
 
 from cache import messages
+from cache import users as users_cache
 from database import errors, reminders, tracking, users
 from resources import emojis, exceptions, functions, regex, settings, strings
 
@@ -63,7 +64,7 @@ class WorkCog(commands.Cog):
                     user_id_match = re.search(regex.USER_ID_FROM_ICON_URL, icon_url)
                     if user_id_match:
                         user_id = int(user_id_match.group(1))
-                        user = message.guild.get_member(user_id)
+                        user = await users_cache.get_or_fetch_user_by_id(self.bot, user_id)
                     if user is None:
                         user_name_match = re.search(regex.USERNAME_FROM_EMBED_AUTHOR, message_author)
                         if user_name_match:
@@ -114,8 +115,9 @@ class WorkCog(commands.Cog):
                 if user_settings.multiplier_management_enabled:
                     await user_settings.update_multiplier(activity, time_left)
                 reminder_message = user_settings.alert_work.message.replace('{command}', user_command)
+                user_name = user.global_name if user.global_name is not None else user.name
                 reminder: reminders.Reminder = (
-                    await reminders.insert_user_reminder(user.id, activity, time_left,
+                    await reminders.insert_user_reminder(user.id, user_name, activity, time_left,
                                                          message.channel.id, reminder_message)
                 )
                 await functions.add_reminder_reaction(message, reminder, user_settings)
@@ -180,6 +182,7 @@ class WorkCog(commands.Cog):
                 'cowboy boots', #All languages, artifacts
                 '`boost`', #All languages, boost from party popper
                 'lootbox', #All languages, Lootboxes
+                'halloween', #All languages, Halloween
             ]
             search_strings = [
                 '** got ', #English
@@ -256,7 +259,7 @@ class WorkCog(commands.Cog):
                     return
                 if not user_settings.bot_enabled: return
                 if user_settings.tracking_enabled:
-                    await tracking.insert_log_entry(user.id, message.guild.id, 'work', utils.utcnow())
+                    await tracking.insert_log_entry(user.id, 'work', utils.utcnow())
                 if not user_settings.alert_work.enabled: return
                 if slash_command:
                     interaction = await functions.get_interaction(message)
@@ -277,8 +280,9 @@ class WorkCog(commands.Cog):
                 time_left = await functions.calculate_time_left_from_cooldown(message, user_settings, 'work')
                 if time_left < timedelta(0): return
                 reminder_message = user_settings.alert_work.message.replace('{command}', user_command)
+                user_name = user.global_name if user.global_name is not None else user.name
                 reminder: reminders.Reminder = (
-                    await reminders.insert_user_reminder(user.id, 'work', time_left,
+                    await reminders.insert_user_reminder(user.id, user_name, 'work', time_left,
                                                          message.channel.id, reminder_message)
                 )
                 asyncio.ensure_future(functions.call_ready_command(self.bot, message, user, user_settings, 'work'))
@@ -357,7 +361,7 @@ class WorkCog(commands.Cog):
                         return
                     if not user_settings.bot_enabled: return
                     if user_settings.tracking_enabled:
-                        await tracking.insert_log_entry(user.id, message.guild.id, 'work', utils.utcnow())
+                        await tracking.insert_log_entry(user.id, 'work', utils.utcnow())
                     if not user_settings.alert_work.enabled: return
                     for command in strings.WORK_COMMANDS:
                         if command in user_command_message.content.lower():
@@ -372,8 +376,9 @@ class WorkCog(commands.Cog):
                     time_left = await functions.calculate_time_left_from_cooldown(message, user_settings, 'work')
                     if time_left < timedelta(0): return
                     reminder_message = user_settings.alert_work.message.replace('{command}', user_command)
+                    user_name = user.global_name if user.global_name is not None else user.name
                     reminder: reminders.Reminder = (
-                        await reminders.insert_user_reminder(user.id, 'work', time_left,
+                        await reminders.insert_user_reminder(user.id, user_name, 'work', time_left,
                                                             message.channel.id, reminder_message)
                     )
                     asyncio.ensure_future(functions.call_ready_command(self.bot, message, user, user_settings, 'work'))
@@ -404,13 +409,14 @@ class WorkCog(commands.Cog):
                     if not user_settings.bot_enabled: return
                     user_command = await functions.get_slash_command(user_settings, interaction.name)
                     if user_settings.tracking_enabled:
-                        await tracking.insert_log_entry(user.id, message.guild.id, 'work', utils.utcnow())
+                        await tracking.insert_log_entry(user.id, 'work', utils.utcnow())
                     if not user_settings.alert_work.enabled: return
                     time_left = await functions.calculate_time_left_from_cooldown(message, user_settings, 'work')
                     if time_left < timedelta(0): return
                     reminder_message = user_settings.alert_work.message.replace('{command}', user_command)
+                    user_name = user.global_name if user.global_name is not None else user.name
                     reminder: reminders.Reminder = (
-                        await reminders.insert_user_reminder(user.id, 'work', time_left,
+                        await reminders.insert_user_reminder(user.id, user_name, 'work', time_left,
                                                             message.channel.id, reminder_message)
                     )
                     asyncio.ensure_future(functions.call_ready_command(self.bot, message, user, user_settings, 'work'))

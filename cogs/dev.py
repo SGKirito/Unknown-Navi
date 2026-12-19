@@ -3,6 +3,7 @@
 """Internal dev commands"""
 
 import asyncio
+import csv
 import importlib
 import os
 import re
@@ -430,25 +431,62 @@ class DevCog(commands.Cog):
         else:
             await interaction.edit(content='Shutdown aborted.', view=None)
 
-    @dev_group.command(name='cache', description='Shows messagecache size', guild_ids=settings.DEV_GUILDS)
+    @dev_group.command(name='cache', description='Shows cache size', guild_ids=settings.DEV_GUILDS)
     async def dev_cache(self, ctx: bridge.BridgeContext):
         """Shows message cache size"""
         if ctx.author.id not in settings.DEV_IDS:
             if ctx.is_app: await ctx.respond(MSG_NOT_DEV, ephemeral=True)
             return
-        from cache import messages
-        cache_size = sys.getsizeof(messages._MESSAGE_CACHE)
+
+        skip_attributes = {"_state"}
+
+        def deep_getsizeof(object, seen=None):
+            seen = seen if seen is not None else set()
+            if id(object) in seen:
+                return 0
+            seen.add(id(object))
+            size = sys.getsizeof(object)
+
+            if isinstance(object, dict):
+                size += sum(deep_getsizeof(key, seen) + deep_getsizeof(value, seen) for key, value in object.items())
+            elif isinstance(object, (list, tuple, set, frozenset)):
+                size += sum(deep_getsizeof(index, seen) for index in object)
+            else:
+                # slotted objects (e.g. discord.User)
+                for cls in type(object).__mro__:
+                    slots = cls.__dict__.get("__slots__", ())
+                    if isinstance(slots, str):
+                        slots = (slots,)
+                    for name in slots:
+                        if name in skip_attributes or name in ("__weakref__", "__dict__"):
+                            continue
+                        try:
+                            size += deep_getsizeof(getattr(object, name), seen)
+                        except AttributeError:
+                            pass
+                # regular objects with __dict__
+                if hasattr(object, "__dict__"):
+                    size += deep_getsizeof(vars(object), seen)
+            return size
+
+        from cache import messages, users
+        user_cache_size = deep_getsizeof(str(users._USER_CACHE))
+        message_cache_size = deep_getsizeof(str(messages._MESSAGE_CACHE))
         channel_count = len(messages._MESSAGE_CACHE)
         message_count = 0
         for channel_messages in messages._MESSAGE_CACHE.values():
             message_count += len(channel_messages)
-            cache_size += sys.getsizeof(channel_messages)
+            message_cache_size += sys.getsizeof(channel_messages)
             for message in channel_messages:
-                cache_size += sys.getsizeof(message)
+                message_cache_size += sys.getsizeof(message)
         await ctx.respond(
-            f'Cache size: {cache_size / 1024:,.2f} KB\n'
+            f'### Message Cache\n'
+            f'Cache size: {message_cache_size / 1024:,.2f} KB\n'
             f'Channel count: {channel_count:,}\n'
             f'Message count: {message_count:,}\n'
+            f'### User Cache\n'
+            f'Cache size: {user_cache_size / 1024:,.2f} KB\n'
+            f'User count: {len(users._USER_CACHE):,}\n'
         )
 
     @dev_group.command(name='server-list', aliases=('servers',), description='List all servers the bot is in',
@@ -604,6 +642,96 @@ class DevCog(commands.Cog):
         await ctx.respond(content=f'**User settings for `{user_id}`**', file=discord.File(text_file_path))
 
         os.remove(text_file_path)
+
+
+    @dev_group.command(name='create-hash')
+    async def dev_create_hash(
+        self,
+        ctx: bridge.BridgeContext,
+        value: BridgeOption(str, 'Value to create a hash for'),
+    ) -> None:
+        """Creates a hash of the given value"""
+        if ctx.author.id not in settings.DEV_IDS:
+            await ctx.respond(MSG_NOT_DEV, ephemeral=True)
+            return
+
+        await ctx.respond(
+            f'Hash of `{value}`:\n```{functions.create_hash(value)}```'
+        )
+        
+
+    @dev_group.command(name='dump-error-log')
+    @commands.bot_has_permissions(send_messages=True, attach_files=True)
+    async def dev_user_settings(
+        self,
+        ctx: bridge.BridgeContext,
+        amount: BridgeOption(int, 'Amount of records, newest first', default=0),
+    ) -> None:
+        """Dumps the error log as a CSV file"""
+        if ctx.author.id not in settings.DEV_IDS:
+            await ctx.respond(MSG_NOT_DEV, ephemeral=True)
+            return
+
+        await ctx.defer()
+        try:
+            if amount > 0:
+                sql = f'SELECT * FROM (SELECT * FROM errors ORDER BY date_time DESC LIMIT {amount}) AS newest ORDER BY date_time ASC' 
+            else:
+                sql = 'SELECT * FROM errors ORDER BY date_time ASC'
+            cur = settings.NAVI_DB.cursor()
+            cur.execute(sql)
+            records = cur.fetchall()
+        except Exception as error:
+            await ctx.respond(content=f'Error retrieving data:\n```{error}```')
+            return
+
+        all_records_as_dict = []
+        for record in records:
+            record_as_dict = dict(record)
+            if record_as_dict['jump_url_token'] is not None:
+                record_as_dict['jump_url'] = functions.decrypt(record_as_dict['jump_url_token'])
+            else:
+                record_as_dict['jump_url'] = 'N/A'
+            del record_as_dict['jump_url_token']
+            all_records_as_dict.append(record_as_dict)
+
+        if not all_records_as_dict:
+            await ctx.respond(content='The error log is empty.')    
+            return
+
+        csv_file_path = 'error_log.csv'
+
+        with open("error_log.csv", "w", encoding="utf-8-sig", newline="") as file:
+            writer = csv.DictWriter(file, fieldnames=list(all_records_as_dict[0].keys()), delimiter=";", quoting=csv.QUOTE_ALL)
+            writer.writeheader()
+            writer.writerows(all_records_as_dict)
+
+        await ctx.respond(content=f'Error log as CSV:', file=discord.File(csv_file_path))
+        os.remove(csv_file_path)
+        
+
+    @dev_group.command(name='delete-error-log')
+    async def delete_error_log(self, ctx: bridge.BridgeContext):
+        """Erases the data of the table "errors"""""
+        if ctx.author.id not in settings.DEV_IDS:
+            await ctx.respond(MSG_NOT_DEV, ephemeral=True)
+            return
+        view = views.ConfirmCancelView(ctx, styles=[discord.ButtonStyle.red, discord.ButtonStyle.grey])
+        interaction = await ctx.respond(f'**{ctx.author.global_name}**, are you **SURE**?', view=view)
+        view.interaction_message = interaction
+        await view.wait()
+        if view.value is None:
+            await interaction.edit(content=f'**{ctx.author.global_name}**, you didn\'t answer in time.', view=None)
+        elif view.value == 'confirm':
+            await interaction.edit(content='Erasing data...', view=None)
+            try:
+                cur = settings.NAVI_DB.cursor()
+                cur.execute('DELETE FROM errors')
+                await interaction.edit(content='Done.', view=None)    
+            except Exception as error:
+                await interaction.edit(content=f'Got an error:```{error}```', view=None)    
+        else:
+            await interaction.edit(content='Aborted.', view=None)
 
 
 def setup(bot: bridge.AutoShardedBot):

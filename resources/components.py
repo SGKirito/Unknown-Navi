@@ -7,6 +7,7 @@ from typing import Callable, Dict, Literal, Optional
 
 import discord
 
+from cache import users as users_cache
 from content import settings as settings_cmd
 from database import cooldowns, guilds, portals, reminders, users
 from database import settings as settings_db
@@ -599,14 +600,14 @@ class SwitchReadyAltSelect(discord.ui.Select):
         user_global_name = view.user.global_name if view.user.global_name is not None else view.user.name
         options = [discord.SelectOption(label=user_global_name, value=str(view.user.id), emoji=emoji),]
         for alt_id in view.user_settings.alts:
-            alt = view.bot.get_user(alt_id)
+            alt = users_cache.get_user_by_id_non_async(alt_id)
             label = str(alt_id)
             if alt is not None:
                 alt_name = alt.global_name if alt.global_name is not None else alt.name
             else:
                 alt_name = label
             emoji = emojis.BP if alt_id == view.active_alt_id else None
-            options.append(discord.SelectOption(label=label, value=str(alt_id), emoji=emoji))
+            options.append(discord.SelectOption(label=alt_name, value=str(alt_id), emoji=emoji))
         super().__init__(placeholder='➜ Switch alt', min_values=1, max_values=1,
                          options=options,
                          custom_id='switch_alt')
@@ -614,7 +615,7 @@ class SwitchReadyAltSelect(discord.ui.Select):
     async def callback(self, interaction: discord.Interaction):
         alt_id = int(self.values[0])
         self.view.active_alt_id = alt_id
-        alt = await functions.get_discord_user(self.view.bot, alt_id)
+        alt = await users_cache.get_or_fetch_user_by_id(self.view.bot, alt_id)
         embed, content = await self.view.embed_function(self.view.bot, alt, False)
         if self.view.user_settings.ready_as_embed:
             content = None
@@ -627,14 +628,14 @@ class SwitchReadyAltSelect(discord.ui.Select):
                     user_global_name = self.view.user.global_name if self.view.user.global_name is not None else self.view.user.name
                     options = [discord.SelectOption(label=user_global_name, value=str(self.view.user.id), emoji=emoji),]
                     for alt_id in self.view.user_settings.alts:
-                        alt = self.view.bot.get_user(alt_id)
+                        alt = users_cache.get_user_by_id(alt_id)
                         label = str(alt_id)
                         if alt is not None:
                             alt_name = alt.global_name if alt.global_name is not None else alt.name
                         else:
                             alt_name = label
                         emoji = emojis.BP if alt_id == self.view.active_alt_id else None
-                        options.append(discord.SelectOption(label=label, value=str(alt_id), emoji=emoji))
+                        options.append(discord.SelectOption(label=alt_name, value=str(alt_id), emoji=emoji))
                         child.options = options
         if interaction.response.is_done():
             await interaction.message.edit(content=content, embed=embed, view=self.view)
@@ -649,21 +650,21 @@ class SwitchStatsAltSelect(discord.ui.Select):
         user_global_name = view.user.global_name if view.user.global_name is not None else view.user.name
         options = [discord.SelectOption(label=user_global_name, value=str(view.user.id), emoji=emoji),]
         for alt_id in view.user_settings.alts:
-            alt = view.bot.get_user(alt_id)
+            alt = users_cache.get_user_by_id(alt_id)
             label = str(alt_id)
             if alt is not None:
                 alt_name = alt.global_name if alt.global_name is not None else alt.name
             else:
                 alt_name = label
             emoji = emojis.BP if alt_id == view.active_alt_id else None
-            options.append(discord.SelectOption(label=label, value=str(alt_id), emoji=emoji))
+            options.append(discord.SelectOption(label=alt_name, value=str(alt_id), emoji=emoji))
         super().__init__(placeholder='➜ Switch alt', min_values=1, max_values=1,
                          options=options, custom_id='switch_alt')
 
     async def callback(self, interaction: discord.Interaction):
         alt_id = int(self.values[0])
         self.view.active_alt_id = alt_id
-        alt = await functions.get_discord_user(self.view.bot, alt_id)
+        alt = await users_cache.get_or_fetch_user_by_id(self.view.bot, alt_id)
         embed = await self.view.embed_function(self.view.bot, alt, self.view.time_left)
         for action_row in self.view.children.copy():
             for child in action_row.children:
@@ -672,14 +673,14 @@ class SwitchStatsAltSelect(discord.ui.Select):
                     user_global_name = self.view.user.global_name if self.view.user.global_name is not None else self.view.user.name
                     options = [discord.SelectOption(label=user_global_name, value=str(self.view.user.id), emoji=emoji),]
                     for alt_id in self.view.user_settings.alts:
-                        alt = self.view.bot.get_user(alt_id)
+                        alt = users_cache.get_user_by_id(alt_id)
                         label = str(alt_id)
                         if alt is not None:
                             alt_name = alt.global_name if alt.global_name is not None else alt.name
                         else:
                             alt_name = label
                         emoji = emojis.BP if alt_id == self.view.active_alt_id else None
-                        options.append(discord.SelectOption(label=label, value=str(alt_id), emoji=emoji))
+                        options.append(discord.SelectOption(label=alt_name, value=str(alt_id), emoji=emoji))
                     child.options = options
         if interaction.response.is_done():
             await interaction.message.edit(embed=embed, view=self.view)
@@ -694,21 +695,21 @@ class SwitchRemindersListAltSelect(discord.ui.Select):
         user_global_name = view.user.global_name if view.user.global_name is not None else view.user.name
         options = [discord.SelectOption(label=user_global_name, value=str(view.user.id), emoji=emoji),]
         for alt_id in view.user_settings.alts:
-            alt = view.bot.get_user(alt_id)
+            alt = users_cache.get_user_by_id_non_async(alt_id)
             label = str(alt_id)
             if alt is not None:
                 alt_name = alt.global_name if alt.global_name is not None else alt.name
             else:
                 alt_name = label
             emoji = emojis.BP if alt_id == view.active_alt_id else None
-            options.append(discord.SelectOption(label=label, value=str(alt_id), emoji=emoji))
+            options.append(discord.SelectOption(label=alt_name, value=str(alt_id), emoji=emoji))
         super().__init__(placeholder='➜ Switch alt', min_values=1, max_values=1,
                          options=options, custom_id='switch_alt')
 
     async def callback(self, interaction: discord.Interaction):
         alt_id = int(self.values[0])
         self.view.active_alt_id = alt_id
-        alt = await functions.get_discord_user(self.view.bot, alt_id)
+        alt = await users_cache.get_or_fetch_user_by_id(self.view.bot, alt_id)
         embed = await self.view.embed_function(self.view.bot, alt, self.view.show_timestamps)
         for action_row in self.view.children.copy():
             for child in action_row.children:
@@ -722,14 +723,14 @@ class SwitchRemindersListAltSelect(discord.ui.Select):
                     user_global_name = self.view.user.global_name if self.view.user.global_name is not None else self.view.user.name
                     options = [discord.SelectOption(label=user_global_name, value=str(self.view.user.id), emoji=emoji),]
                     for alt_id in self.view.user_settings.alts:
-                        alt = self.view.bot.get_user(alt_id)
+                        alt = users_cache.get_user_by_id(alt_id)
                         label = str(alt_id)
                         if alt is not None:
                             alt_name = alt.global_name if alt.global_name is not None else alt.name
                         else:
                             alt_name = label
                         emoji = emojis.BP if alt_id == self.view.active_alt_id else None
-                        options.append(discord.SelectOption(label=label, value=str(alt_id), emoji=emoji))
+                        options.append(discord.SelectOption(label=alt_name, value=str(alt_id), emoji=emoji))
                     child.options = options
         if interaction.response.is_done():
             await interaction.message.edit(embed=embed, view=self.view)
@@ -943,7 +944,7 @@ class RemoveAltSelect(discord.ui.Select):
     def __init__(self, view: discord.ui.DesignerView, disabled: Optional[bool] = False):
         options = []
         for alt_id in view.user_settings.alts:
-            alt = view.bot.get_user(alt_id)
+            alt = users_cache.get_user_by_id(alt_id)
             if alt is None:
                 label = str(alt_id)
             else:
@@ -976,7 +977,7 @@ class RemoveAltSelect(discord.ui.Select):
                 if isinstance(child, RemoveAltSelect):
                     options = []
                     for alt_id in self.view.user_settings.alts:
-                        alt = self.view.bot.get_user(alt_id)
+                        alt = users_cache.get_user_by_id(alt_id)
                         if alt is None:
                             label = str(alt_id)
                         else:
@@ -1198,7 +1199,7 @@ class AddAltSelect(discord.ui.Select):
                     if isinstance(child, RemoveAltSelect):
                         options = []
                         for alt_id in self.view.user_settings.alts:
-                            alt = self.view.bot.get_user(alt_id)
+                            alt = users_cache.get_user_by_id(alt_id)
                             if alt is None:
                                 label = str(alt_id)
                             else:

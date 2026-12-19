@@ -9,6 +9,7 @@ from discord import utils
 from discord.ext import bridge, commands
 
 from cache import messages
+from cache import users as users_cache
 from database import errors, reminders, tracking, users
 from resources import emojis, exceptions, functions, regex, settings, strings
 
@@ -68,7 +69,7 @@ class TrainingCog(commands.Cog):
                     user_id_match = re.search(regex.USER_ID_FROM_ICON_URL, icon_url)
                     if user_id_match:
                         user_id = int(user_id_match.group(1))
-                        user = message.guild.get_member(user_id)
+                        user = await users_cache.get_or_fetch_user_by_id(self.bot, user_id)
                     if user is None:
                         user_name_match = re.search(regex.USERNAME_FROM_EMBED_AUTHOR, message_author)
                         if user_name_match:
@@ -114,8 +115,9 @@ class TrainingCog(commands.Cog):
                 if user_settings.multiplier_management_enabled:
                     await user_settings.update_multiplier(activity, time_left)
                 reminder_message = user_settings.alert_training.message.replace('{command}', user_command)
+                user_name = user.global_name if user.global_name is not None else user.name
                 reminder: reminders.Reminder = (
-                    await reminders.insert_user_reminder(user.id, activity, time_left,
+                    await reminders.insert_user_reminder(user.id, user_name, activity, time_left,
                                                          message.channel.id, reminder_message)
                 )
                 await functions.add_reminder_reaction(message, reminder, user_settings)
@@ -157,15 +159,16 @@ class TrainingCog(commands.Cog):
                     return
                 if not user_settings.bot_enabled: return
                 if user_settings.tracking_enabled:
-                    await tracking.insert_log_entry(user.id, message.guild.id, 'ultraining', utils.utcnow())
+                    await tracking.insert_log_entry(user.id, 'ultraining', utils.utcnow())
                 if not user_settings.alert_training.enabled: return
                 user_command = await functions.get_slash_command(user_settings, 'ultraining')
                 await user_settings.update(last_training_command='ultraining')
                 time_left = await functions.calculate_time_left_from_cooldown(message, user_settings, 'training')
                 if time_left < timedelta(0): return
                 reminder_message = user_settings.alert_training.message.replace('{command}', user_command)
+                user_name = user.global_name if user.global_name is not None else user.name
                 reminder: reminders.Reminder = (
-                    await reminders.insert_user_reminder(user.id, 'training', time_left,
+                    await reminders.insert_user_reminder(user.id, user_name, 'training', time_left,
                                                          message.channel.id, reminder_message)
                 )
                 asyncio.ensure_future(functions.call_ready_command(self.bot, message, user, user_settings, 'training'))
@@ -211,14 +214,15 @@ class TrainingCog(commands.Cog):
                 if not user_settings.bot_enabled: return
                 user_command = await functions.get_slash_command(user_settings, 'training')
                 if user_settings.tracking_enabled:
-                    await tracking.insert_log_entry(user.id, message.guild.id, 'training', utils.utcnow())
+                    await tracking.insert_log_entry(user.id, 'training', utils.utcnow())
                 if not user_settings.alert_training.enabled: return
                 await user_settings.update(last_training_command='training')
                 time_left = await functions.calculate_time_left_from_cooldown(message, user_settings, 'training')
                 if time_left < timedelta(0): return
                 reminder_message = user_settings.alert_training.message.replace('{command}', user_command)
+                user_name = user.global_name if user.global_name is not None else user.name
                 reminder: reminders.Reminder = (
-                    await reminders.insert_user_reminder(user.id, 'training', time_left,
+                    await reminders.insert_user_reminder(user.id, user_name, 'training', time_left,
                                                          message.channel.id, reminder_message)
                 )
                 asyncio.ensure_future(functions.call_ready_command(self.bot, message, user, user_settings, 'training'))
@@ -253,13 +257,14 @@ class TrainingCog(commands.Cog):
                     return
                 if not user_settings.bot_enabled: return
                 if user_settings.tracking_enabled:
-                    await tracking.insert_log_entry(user.id, message.guild.id, 'training', utils.utcnow())
+                    await tracking.insert_log_entry(user.id, 'training', utils.utcnow())
                 if not user_settings.alert_training.enabled: return
                 user_command = await functions.get_slash_command(user_settings, 'training')
                 await user_settings.update(last_training_command='training')
                 reminder_message = user_settings.alert_training.message.replace('{command}', user_command)
+                user_name = user.global_name if user.global_name is not None else user.name
                 reminder: reminders.Reminder = (
-                    await reminders.insert_user_reminder(user.id, 'training', timedelta(seconds=1),
+                    await reminders.insert_user_reminder(user.id, user_name, 'training', timedelta(seconds=1),
                                                          message.channel.id, reminder_message)
                 )
                 asyncio.ensure_future(functions.call_ready_command(self.bot, message, user, user_settings, 'training'))
